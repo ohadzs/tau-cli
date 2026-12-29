@@ -44,6 +44,14 @@ if "$RCLONE" lsjson -R --files-only "$DEST" > "$drive_map.tmp" 2>/dev/null; then
 else
   rm -f "$drive_map.tmp"
 fi
+# Exam + final course grades from the student portal (another site, another login) -> portal-grades.json.
+# Never costs the file sync; a failed login blocks itself (portal.py) and is reported once.
+if [ -z "$fail" ] && [ ! -e "$HOME/.config/tau/portal-login-blocked" ]; then
+  timeout 240 python3 portal.py grades "$LOCAL/../portal-grades.json" || echo "portal grades FAIL"
+  if [ -e "$HOME/.config/tau/portal-login-blocked" ]; then
+    ~/bin/tg-notify "TAU portal login failed" "Exam grades stopped updating. Fix the password, then rm ~/.config/tau/portal-login-blocked on zima1"
+  fi
+fi
 STREAK_FILE="$HOME/tau-cli/data/.moodle-fail-streak"
 STREAK_MAX="${MOODLE_ALERT_STREAK:-3}"
 if [ -n "$fail" ]; then

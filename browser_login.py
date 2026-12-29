@@ -17,6 +17,7 @@ made: exactly the data the user sees, with no payload guesswork.
 """
 
 import json
+import sys
 
 BASE = "https://my.tau.ac.il/TAU_Student/"
 SSO_HOST = "nidp.tau.ac.il"
@@ -27,8 +28,16 @@ DISMISS_LABELS = ("Got it, don’t show again", "Got it, don't show again", "ה�
 SETTLE_MS = 9_000  # the SPA keeps a socket open, so networkidle never fires
 
 
+# System Chrome on the Mac; playwright's own Chromium on Linux (zima1 has no Chrome).
+CHANNEL = "chrome" if sys.platform == "darwin" else None
+
+
 class LoginFailed(Exception):
     pass
+
+
+class WrongCredentials(LoginFailed):
+    """The form was submitted and the SSO kept us — don't retry blindly (lockout risk)."""
 
 
 def _dismiss_intro(page):
@@ -59,7 +68,7 @@ def _sign_in(page, username, id_number, password, timeout_ms):
     page.wait_for_timeout(SETTLE_MS)
 
     if "nidp" in page.url or page.query_selector("input[name=password]"):
-        raise LoginFailed(f"login didn't complete — still at {page.url}")
+        raise WrongCredentials(f"login didn't complete — still at {page.url}")
 
 
 def screen(username, id_number, password, route,
@@ -73,7 +82,7 @@ def screen(username, id_number, password, route,
     captured = {}
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=headless, channel="chrome")
+        browser = pw.chromium.launch(headless=headless, channel=CHANNEL)
         try:
             page = browser.new_context(locale="he-IL").new_page()
             _sign_in(page, username, id_number, password, timeout_ms)
@@ -99,12 +108,38 @@ def screen(username, id_number, password, route,
             browser.close()
 
 
+def screens(username, id_number, password, wanted, timeout_ms=60_000):
+    """One sign-in, several screens. `wanted` = {route: endpoint}; returns {endpoint: data}, waiting for each
+    endpoint's own answer instead of a fixed pause. Read-only: the call that marks the grades page as seen
+    is blocked, so Ohad's "new grade" badge in the portal stays his."""
+    from playwright.sync_api import sync_playwright
+
+    out = {}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, channel=CHANNEL)
+        try:
+            page = browser.new_context(locale="he-IL").new_page()
+            page.route("**/ServiceAPIUpdateGradesEnterScreen", lambda r: r.abort())
+            _sign_in(page, username, id_number, password, timeout_ms)
+            for route, endpoint in wanted.items():
+                with page.expect_response(lambda r: r.url.endswith(endpoint) and r.status == 200,
+                                          timeout=timeout_ms) as got:
+                    page.goto(BASE + route, wait_until="domcontentloaded", timeout=timeout_ms)
+                body = json.loads(got.value.text())
+                if not body.get("data"):
+                    raise RuntimeError(f"{endpoint} answered without data: {str(body)[:300]}")
+                out[endpoint] = body["data"]
+            return out
+        finally:
+            browser.close()
+
+
 def login_cookies(username, id_number, password, timeout_ms=60_000, headless=True):
     """Sign in and hand back the cookies (kept for the plain-HTTP client)."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=headless, channel="chrome")
+        browser = pw.chromium.launch(headless=headless, channel=CHANNEL)
         try:
             ctx = browser.new_context(locale="he-IL")
             page = ctx.new_page()
@@ -194,7 +229,7 @@ def new_inquiry(username, id_number, password, timeout_ms=60_000, wait=None):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=False, channel="chrome")
+        browser = pw.chromium.launch(headless=False, channel=CHANNEL)
         try:
             ctx = browser.new_context(locale="he-IL", no_viewport=True)
             page = ctx.new_page()
@@ -229,7 +264,7 @@ def inquiries(username, id_number, password, case=None,
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=headless, channel="chrome")
+        browser = pw.chromium.launch(headless=headless, channel=CHANNEL)
         try:
             ctx = browser.new_context(locale="he-IL")
             page = ctx.new_page()

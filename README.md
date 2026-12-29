@@ -105,3 +105,9 @@ cached session; every other command restores it and only re-authenticates when i
   to be reverse-engineered while one is open.
 
 Personal setup and account specifics stay out of this repo (see the hub).
+
+## Portal grades
+
+`python3 portal.py grades [out.json]` — exam grades per moed (midterm / final, with scan status) and final course
+grades from my.tau.ac.il. `moodle-sync.sh` runs it hourly on zima1 into `data/portal-grades.json`; ohad-mcp's
+`grades` reads that. A failed login writes `~/.config/tau/portal-login-blocked` and stops further tries.
