@@ -111,3 +111,5 @@ Personal setup and account specifics stay out of this repo (see the hub).
 `python3 portal.py grades [out.json]` — exam grades per moed (midterm / final, with scan status) and final course
 grades from my.tau.ac.il. `moodle-sync.sh` runs it hourly on zima1 into `data/portal-grades.json`; ohad-mcp's
 `grades` reads that. A failed login writes `~/.config/tau/portal-login-blocked` and stops further tries.
+
+After each sync `moodle-sync.sh` runs ohad-mcp's `grade_alert.py`: a Telegram message per new or changed grade.

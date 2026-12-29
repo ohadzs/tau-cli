@@ -52,6 +52,12 @@ if [ -z "$fail" ] && [ ! -e "$HOME/.config/tau/portal-login-blocked" ]; then
     ~/bin/tg-notify "TAU portal login failed" "Exam grades stopped updating. Fix the password, then rm ~/.config/tau/portal-login-blocked on zima1"
   fi
 fi
+# Telegram for every new or changed grade (gradebook, posted grade files, portal). The logic is ohad-mcp's
+# grade_alert.py; the token goes through the environment, never argv.
+mkdir -p "$HOME/logs"
+TG_TOKEN="$(cat "$HOME/.telegram_bot_token")" TG_CHAT="${TG_CHAT:-6360233384}" \
+  timeout 120 docker exec -e TG_TOKEN -e TG_CHAT ohad-mcp python grade_alert.py >> "$HOME/logs/telegram-sent.jsonl" \
+  || echo "grade alert FAIL"
 STREAK_FILE="$HOME/tau-cli/data/.moodle-fail-streak"
 STREAK_MAX="${MOODLE_ALERT_STREAK:-3}"
 if [ -n "$fail" ]; then
