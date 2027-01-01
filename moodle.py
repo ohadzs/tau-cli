@@ -454,11 +454,21 @@ def recordings(page, course_id):
     """Every recording in the course page's Panopto block ("הקלטות הקורס בשרת הוידאו Panopto"), as
     (title, viewer URL). The block loads by AJAX after the page, and keeps all sessions in the DOM even
     the ones folded under "תצוגה מלאה"."""
-    page.goto(COURSE_URL.format(course_id), wait_until="domcontentloaded")
-    try:
-        page.wait_for_selector('a[href*="panopto"][href*="Viewer.aspx"]', timeout=20_000)
-    except Exception:
-        return []
+    for _ in range(6):
+        # On about half the loads Moodle's scripts never start and the block stays on its "fetching" line for good:
+        # waiting longer does nothing, loading the page again does. "No recordings" shows as its own text.
+        page.goto(COURSE_URL.format(course_id), wait_until="domcontentloaded")
+        if not page.query_selector(".block_panopto, [data-block=panopto]"):
+            return []
+        try:
+            page.wait_for_function("""() => { const b = document.querySelector(".block_panopto, [data-block=panopto]");
+                return b && (b.querySelector('a[href*="Viewer.aspx"]') || b.innerText.includes("אין הקלטות לצפייה")); }""",
+                                   timeout=8_000)
+            break
+        except Exception:
+            continue
+    else:
+        raise RuntimeError("the Panopto block never loaded")
     return page.evaluate("""() => [...new Map([...document.querySelectorAll('a[href*="Viewer.aspx"]')]
         .map(a => [a.href, a.innerText.trim()])).entries()].map(([u, t]) => [t, u])""")
 
@@ -761,18 +771,13 @@ def main():
                 except (OSError, ValueError, KeyError):
                     before = {}
                 for c in cs:  # Panopto block, per course; a block that won't load costs only its own course
-                    had, got = before.get(c["id"], []), []
-                    for _ in range(2 if had else 1):  # empty = the block timed out, when the course had recordings
-                        try:
-                            got = [{"title": t, "url": u} for t, u in recordings(page, c["id"])]
-                        except Exception as e:
-                            print(f"recordings FAIL\t{c['id']}\t{e}")
-                        if got:
-                            break
-                    if had and not got:
-                        print(f"recordings KEPT\t{c['id']}\tblock did not load, keeping the last {len(had)}")
+                    try:
+                        got = [{"title": t, "url": u} for t, u in recordings(page, c["id"])]
+                    except Exception as e:
+                        got = before.get(c["id"], [])
+                        print(f"recordings FAIL\t{c['id']}\t{e} - keeping the last {len(got)}")
                     recs.append({"id": c["id"], "code": course_code(c), "dir": course_dir_name(c),
-                                 "recordings": got or had})
+                                 "recordings": got})
                 if recs:
                     out = pathlib.Path(args.dir).parent / "moodle-recordings.json"
                     out.write_text(json.dumps({"at": int(__import__("time").time()), "courses": recs},
