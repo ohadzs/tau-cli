@@ -755,12 +755,24 @@ def main():
                     out.write_text(json.dumps({"at": int(__import__("time").time()), "courses": zm},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
                 recs = []
+                rec_out = pathlib.Path(args.dir).parent / "moodle-recordings.json"
+                try:
+                    before = {c["id"]: c["recordings"] for c in json.loads(rec_out.read_text(encoding="utf-8"))["courses"]}
+                except (OSError, ValueError, KeyError):
+                    before = {}
                 for c in cs:  # Panopto block, per course; a block that won't load costs only its own course
-                    try:
-                        recs.append({"id": c["id"], "code": course_code(c), "dir": course_dir_name(c),
-                                     "recordings": [{"title": t, "url": u} for t, u in recordings(page, c["id"])]})
-                    except Exception as e:
-                        print(f"recordings FAIL\t{c['id']}\t{e}")
+                    had, got = before.get(c["id"], []), []
+                    for _ in range(2 if had else 1):  # empty = the block timed out, when the course had recordings
+                        try:
+                            got = [{"title": t, "url": u} for t, u in recordings(page, c["id"])]
+                        except Exception as e:
+                            print(f"recordings FAIL\t{c['id']}\t{e}")
+                        if got:
+                            break
+                    if had and not got:
+                        print(f"recordings KEPT\t{c['id']}\tblock did not load, keeping the last {len(had)}")
+                    recs.append({"id": c["id"], "code": course_code(c), "dir": course_dir_name(c),
+                                 "recordings": got or had})
                 if recs:
                     out = pathlib.Path(args.dir).parent / "moodle-recordings.json"
                     out.write_text(json.dumps({"at": int(__import__("time").time()), "courses": recs},
